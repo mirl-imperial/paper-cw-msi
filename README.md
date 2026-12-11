@@ -10,12 +10,13 @@ https://doi.org/10.5281/zenodo.23011504.
 
 **Scope.** The repository holds only the calculations whose results cannot be read directly
 from the deposited data: the Fig. 4 image processing, the beam-diameter and
-line-spread-function fits, and the conversion that produced the deposited imzML files. It is
+line-spread-function fits, the thermal simulations, and the conversion that produced the deposited imzML files. It is
 not a one-command figure-reproduction pipeline. Figure assembly, layout, labelling and
 styling code is not included. Two kinds of file are provided:
 
 - **Calculation functions** (`he_panel_contrast.py`, `he_overlay_coregistration.py`,
-  `he_overlay_render.py`, `knife_edge_beam_diameter.py`, `line_spread_resolution.py`). NumPy
+  `he_overlay_render.py`, `knife_edge_beam_diameter.py`, `line_spread_resolution.py`,
+  `edge_width_resolution.py`, `thermal_model.py`). NumPy
   arrays in, NumPy arrays or values out, with no file I/O or plotting inside the functions
   (the HDImaging reader in `he_overlay_render.py` and the landmark reader in
   `he_overlay_coregistration.py` excepted). A demo at the bottom of each file, under
@@ -23,7 +24,7 @@ styling code is not included. Two kinds of file are provided:
 - **Data-conversion utility** (`hdi_txt_to_imzml.py`). A command-line tool whose job is file
   I/O, reading one format and writing another.
 
-Figure numbers below refer to the submitted manuscript.
+Figure numbers below refer to the revised manuscript.
 
 ## Getting the data
 
@@ -136,6 +137,85 @@ step blurred by a Gaussian point-spread function of standard deviation σ) and r
 ```
 python line_spread_resolution.py cw_msi_data/06_line_spread_function/line_01.csv
 ```
+
+### `edge_width_resolution.py` (Fig. 5, photoresist line target)
+```
+target_edge_widths(image, rows, threshold, n_lines, pixel_um) -> widths (n_lines, 2, len(rows))
+width_20_80(profile, pixel_um) -> (width_um, half_crossing_um)
+```
+Measures the 20–80% width of every edge of the photoresist lines on every raster line, without
+averaging, smoothing or model fitting. Each edge is normalised between the background 25–40 µm
+outside it (0) and the line 25–45 µm inside it (1), and the 20% and 80% crossings either side of
+the 50% crossing are found by linear interpolation between pixels. On the *m/z* 195.0114 image
+(5 µm pixels, raster lines 10–99, four lines, threshold 5000) this gives 10.6 ± 2.3 µm (n = 720).
+```
+python edge_width_resolution.py IMAGE.npz --mz 195.0114 --pixel-um 5
+```
+`IMAGE.npz` holds `mz` (n,) and `cube` (n, rows, columns) from the HDImaging text export.
+
+### `thermal_model.py` (Fig. 2c,e; Supplementary Fig. 12)
+```
+solve_steady(d_um=10.0, substrate=GLASS, tissue=TISSUE, power_w=0.115, n_ramp=80) -> {"r_edges_um", "z_edges_um", "n_substrate_layers", "T_C", "tissue_present"}
+solve_transient(t_out_s, d_um=10.0, substrate=GLASS, tissue=TISSUE, power_w=0.115, probes_um=((10, 9.9), (20, 9.9), (30, 9.9))) -> {..., "t_s", "probe_T_C"}
+isotherm_full_width_um(result, T_C) -> width_um
+removed_full_width_um(result) -> width_um
+```
+Solves the axisymmetric heat equation by the finite-volume method for a tissue section on a
+1 mm substrate, heated by a stationary Gaussian beam focused on the substrate surface and
+absorbed by Beer–Lambert attenuation in the section and the substrate. Tissue that reaches
+225 °C is replaced by air. Heat transfer to the surrounding air is neglected: the top of the
+section and the underside of the substrate are insulated, and the boundary 3 mm from the beam
+axis is held at 20 °C (earlier versions had a 2 mm layer of air below the substrate). `solve_steady` raises the beam power in 80 steps and applies
+the removal rule at each step (Fig. 2c and Supplementary Fig. 12); `solve_transient` follows the
+temperature after the beam is switched on at full power (Fig. 2e; the figure used 0.05 µm
+radial cells within 12 µm of the axis, `dr=0.05e-6, r_fine=12e-6`). The defaults are the tuned
+parameter set of the Methods: the absorption coefficient of the section is 12 % of the FTIR
+value (39 cm⁻¹), the one adjusted input; `GLASS` and `CAF2` are the two substrates. For a 10 µm
+section on glass it gives a removed region 4.0 µm wide and a 60 °C region 81 µm wide; on
+calcium fluoride the peak tissue temperature is 196 °C and no tissue is removed.
+```
+python thermal_model.py --d-um 10 --substrate glass
+```
+
+### `cw_ns_comparison.py` (Fig. 7)
+```
+tissue_mask(images) -> mask
+on_off_means(intensities, mask) -> (on, off)
+tissue_associated(on, off, ratio_min=4) -> bool array
+match_peaks(mz_a, mz_b, ppm=10) -> [(index_a, index_b), ...]
+signal_per_area(on_tissue_mean, area_um2) -> array
+```
+Compares the continuous-wave 6 µm and ns-pulsed 25 µm images. The tissue mask is built from the
+summed, percentile-scaled images of the shared ions (Gaussian smoothing, 0.6 × Otsu threshold,
+holes filled, largest region, one-pixel erosion); off tissue is every pixel outside it. Peaks with
+an on/off-tissue ratio of at least 4 are tissue-associated, and the two peak lists are matched
+within 10 ppm. On the 150 most intense peaks of each acquisition this gives 134 and 122
+tissue-associated peaks and 52 matched between them; for the 24 shared annotated ions in Fig. 7c (Supplementary Table 6) the
+continuous-wave signal per µm² ablated (36 µm² per pixel; ns-pulsed, 159 µm² per crater) is a
+median 5.6 times higher.
+```
+python cw_ns_comparison.py CW.npz NS.npz --area-a 36 --area-b 159
+```
+Each npz holds `mz` (n,) and `cube` (n, rows, columns) from the HDImaging text export.
+
+### `organoid_peak_picking.py` (Fig. 6) and `waters_raw_reader.py`
+```
+organoid_mask(seed_images) -> (organoid, background)
+mean_spectra(mz, intensity, pixel, organoid, background, mz_lo, mz_hi, bin_da) -> (axis, organoid_mean, background_mean)
+pick_peaks(axis, organoid_mean, background_mean, mz_lo, smooth_bins) -> peak m/z
+ion_images(mz, intensity, pixel, peaks, n_pixels, organoid) -> (images, centroid_mz)
+raw_to_arrays(path, mz_lo, mz_hi) -> (mz, intensity, pixel)        # waters_raw_reader.py
+```
+The organoid acquisition was processed from the raw spectra, because the organoids cover too few
+pixels for their peaks to rank among the most intense of the whole image in HDImaging. Organoid
+pixels are found from the FA 18:1 and adenine images (Otsu threshold); background pixels are those
+more than 60 µm from any organoid. Peaks are picked from the mean organoid spectrum (0.001 Da bins
+below *m/z* 500, 0.005 Da above; Gaussian smoothing of 3 and 1.5 bins) and kept if at least 1.5 times
+the background; ion images sum the intensity within ±0.75 FWHM at a resolving power of 22,000.
+This reproduces the 1046 organoid pixels and the *m/z* values in Fig. 6.
+
+`waters_raw_reader.py` reads Waters .raw folders through `MassLynxRaw.dll`, which is Waters software
+and is not included; it is installed with ProteoWizard (64-bit, Windows).
 
 ### `hdi_txt_to_imzml.py` (`02_MSI_IMZML_data/`)
 ```

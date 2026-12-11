@@ -2,4 +2,5 @@ numpy>=1.26
 scipy>=1.11
 matplotlib>=3.6
 pillow>=10
+scikit-image>=0.21
 pyimzML>=1.5.5

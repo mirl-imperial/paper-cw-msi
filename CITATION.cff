@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this code, please cite the associated article (preferred-citation below)."
 type: software
 title: "Code for: Continuous-wave laser ablation enables high-resolution ambient mass spectrometry imaging"
-version: 1.0.2
+version: 1.1.0
 license: MIT
 repository-code: "https://github.com/mirl-imperial/paper-cw-msi"
 doi: 10.5281/zenodo.23013962
